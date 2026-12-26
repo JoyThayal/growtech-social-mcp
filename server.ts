@@ -34,8 +34,8 @@ server.tool(
       },
       {
         branch: "digital",
-        platform: "linkedin",
-        name: "Grow Tech Digital Solutions (LinkedIn)",
+        platform: "youtube",
+        name: "Grow Tech Digital Solutions (YouTube)",
       },
       {
         branch: "computer",
@@ -49,8 +49,8 @@ server.tool(
       },
       {
         branch: "computer",
-        platform: "linkedin",
-        name: "Grow Tech Computer Solutions (LinkedIn)",
+        platform: "youtube",
+        name: "Grow Tech Computer Solutions (YouTube)",
       },
     ];
 
@@ -74,7 +74,7 @@ server.tool(
       .enum(["digital", "computer"])
       .describe("Select branch: digital or computer"),
     platform: z
-      .enum(["facebook", "instagram", "linkedin"])
+      .enum(["facebook", "instagram", "youtube"])
       .describe("Target platform"),
     content: z.string().describe("The post caption or text"),
     imageUrl: z
