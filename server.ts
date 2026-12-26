@@ -3,9 +3,11 @@ import cors from "cors";
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 
 const app = express();
 app.use(cors());
+app.use(express.json());
 
 // MCP Server তৈরি
 const server = new McpServer({
@@ -63,7 +65,7 @@ server.tool(
   },
 );
 
-// টুল ২: সোশ্যাল মিডিয়ায় পোস্ট করার জন্য (আপাতত মক/টেস্ট মোডে আছে)
+// টুল ২: সোশ্যাল মিডিয়ায় পোস্ট করার জন্য (টেস্ট মোড)
 server.tool(
   "post_to_social_media",
   "Post content to one of Grow Tech's 6 social media accounts",
@@ -82,7 +84,6 @@ server.tool(
       .describe("Optional public image URL for the post"),
   },
   async ({ branch, platform, content, imageUrl }) => {
-    // এখানে পরের ধাপে আমরা আসল Facebook / Instagram / LinkedIn API বসাব।
     console.log(`[NEW POST REQUEST] Branch: ${branch} | Platform: ${platform}`);
     console.log(`Content: ${content}`);
     if (imageUrl) console.log(`Image: ${imageUrl}`);
@@ -98,7 +99,31 @@ server.tool(
   },
 );
 
-// SSE (Server-Sent Events) ট্রান্সপোর্ট সেটআপ — যাতে Gemini MCP কানেক্ট করতে পারে
+// হেলথ চেক রুট (ব্রাউজারে ওপেন করলে দেখতে পাবে)
+app.get("/", (req, res) => {
+  res.send(
+    "Grow Tech Social MCP Server is running! Use /mcp or /sse endpoint.",
+  );
+});
+
+// ১. Streamable HTTP ট্রান্সপোর্ট (/mcp) — Gemini Connected Apps-এর জন্য সেরা
+app.post("/mcp", async (req, res) => {
+  try {
+    const transport = new StreamableHTTPServerTransport({});
+    res.on("close", () => {
+      transport.close();
+    });
+    await server.connect(transport);
+    await transport.handleRequest(req, res, req.body);
+  } catch (error) {
+    console.error("MCP Error:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ error: "Internal Server Error" });
+    }
+  }
+});
+
+// ২. পুরোনো SSE ট্রান্সপোর্ট (/sse) ব্যাকআপ হিসেবে
 const transports = new Map<string, SSEServerTransport>();
 
 app.get("/sse", async (req, res) => {
@@ -123,10 +148,7 @@ app.post("/messages", async (req, res) => {
   }
 });
 
-// সার্ভার চালু রাখা
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
-  console.log(
-    `🚀 Grow Tech Social MCP server running at http://localhost:${PORT}/sse`,
-  );
+  console.log(`🚀 Grow Tech Social MCP server running on port ${PORT}`);
 });
