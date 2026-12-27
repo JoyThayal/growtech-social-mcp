@@ -197,6 +197,9 @@ server.tool(
           };
         }
 
+        // Wait 5 seconds for Instagram to process the image
+        await new Promise((resolve) => setTimeout(resolve, 5000));
+
         // Step B: Publish Media Container
         const publishRes = await fetch(
           `https://graph.facebook.com/v21.0/${igUserId}/media_publish`,
@@ -301,7 +304,7 @@ app.post("/messages", async (req, res) => {
   if (transport) {
     await transport.handlePostMessage(req, res);
   } else {
-    res.status(404).send("Session not found");  
+    res.status(404).send("Session not found");
   }
 });
 
