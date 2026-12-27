@@ -9,6 +9,7 @@ import {
   postToInstagram,
   postToYouTube,
   deleteFacebookPost,
+  deleteYouTubeVideo,
 } from "./platforms.js"; // ⚠️ CommonJS হলে "./platforms" লিখবে
 
 const app = express();
@@ -64,7 +65,7 @@ server.tool(
   },
 );
 
-// টুল ২: সোশ্যাল মিডিয়ায় পোস্ট করা (FB, IG, YouTube)
+// টুল ২: সোশ্যাল মিডিয়ায় পোস্ট করা (FB, IG, YouTube)
 server.tool(
   "post_to_social_media",
   "Post content to one of Grow Tech's 6 social media accounts",
@@ -153,6 +154,33 @@ server.tool(
   async ({ branch, postId }) => {
     try {
       return await deleteFacebookPost(branch, postId);
+    } catch (err: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Server Error: ${err?.message || String(err)}`,
+          },
+        ],
+        isError: true,
+      };
+    }
+  },
+);
+
+// টুল ৪: YouTube ভিডিও ডিলিট করা
+server.tool(
+  "delete_youtube_video",
+  "Delete a YouTube video from Grow Tech using its Video ID",
+  {
+    branch: z
+      .enum(["digital", "computer"])
+      .describe("Select branch: digital or computer"),
+    videoId: z.string().describe("The exact YouTube Video ID to delete"),
+  },
+  async ({ branch, videoId }) => {
+    try {
+      return await deleteYouTubeVideo(branch, videoId);
     } catch (err: any) {
       return {
         content: [

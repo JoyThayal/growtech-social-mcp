@@ -241,3 +241,45 @@ export async function deleteFacebookPost(branch: Branch, postId: string) {
     `Successfully deleted Facebook post (${postId}) from Grow Tech ${branch}!`,
   );
 }
+
+// 5. Delete YouTube Video
+export async function deleteYouTubeVideo(branch: Branch, videoId: string) {
+  const { suffix, ytClientId, ytClientSecret, ytRefreshToken } = getEnv(branch);
+  if (!ytClientId || !ytClientSecret || !ytRefreshToken) {
+    return fail(
+      `Error: Missing YouTube credentials for ${suffix} in Render Environment.`,
+    );
+  }
+
+  // Step A: Refresh Token থেকে নতুন Access Token নেওয়া
+  const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: ytClientId,
+      client_secret: ytClientSecret,
+      refresh_token: ytRefreshToken,
+      grant_type: "refresh_token",
+    }),
+  });
+  const tokenData = (await tokenRes.json()) as any;
+  if (!tokenRes.ok || !tokenData.access_token) {
+    return fail(`YouTube Token Error: ${JSON.stringify(tokenData)}`);
+  }
+
+  // Step B: YouTube Data API v3 দিয়ে ভিডিও ডিলিট করা
+  const res = await fetch(
+    `https://www.googleapis.com/youtube/v3/videos?id=${videoId}`,
+    {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${tokenData.access_token}` },
+    },
+  );
+
+  if (!res.ok) {
+    return fail(`YouTube Delete Error (${res.status}): ${await res.text()}`);
+  }
+  return ok(
+    `Successfully deleted YouTube video (${videoId}) from Grow Tech ${branch}!`,
+  );
+}
