@@ -65,7 +65,7 @@ server.tool(
   },
 );
 
-// টুল ২: সোশ্যাল মিডিয়ায় পোস্ট করার জন্য (টেস্ট মোড)
+// টুল ২: সোশ্যাল মিডিয়ায় আসল পোস্ট করার জন্য (Facebook & Instagram Live!)
 server.tool(
   "post_to_social_media",
   "Post content to one of Grow Tech's 6 social media accounts",
@@ -88,14 +88,171 @@ server.tool(
     console.log(`Content: ${content}`);
     if (imageUrl) console.log(`Image: ${imageUrl}`);
 
-    return {
-      content: [
-        {
-          type: "text",
-          text: `সফলভাবে টেস্ট পোস্ট রিসিভ হয়েছে!\nBranch: ${branch}\nPlatform: ${platform}\nContent: ${content}`,
-        },
-      ],
-    };
+    const suffix = branch === "digital" ? "DIGITAL" : "COMPUTER";
+    const pageId = process.env[`FB_PAGE_ID_${suffix}`];
+    const pageToken = process.env[`FB_PAGE_TOKEN_${suffix}`];
+    const igUserId = process.env[`IG_USER_ID_${suffix}`];
+
+    try {
+      // 1. Facebook Page Post
+      if (platform === "facebook") {
+        if (!pageId || !pageToken) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: `Error: Missing FB_PAGE_ID_${suffix} or FB_PAGE_TOKEN_${suffix} in Render Environment.`,
+              },
+            ],
+            isError: true,
+          };
+        }
+
+        const url = imageUrl
+          ? `https://graph.facebook.com/v21.0/${pageId}/photos`
+          : `https://graph.facebook.com/v21.0/${pageId}/feed`;
+
+        const body = imageUrl
+          ? { url: imageUrl, caption: content, access_token: pageToken }
+          : { message: content, access_token: pageToken };
+
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const data = (await res.json()) as any;
+
+        if (!res.ok) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: `Facebook API Error: ${JSON.stringify(data)}`,
+              },
+            ],
+            isError: true,
+          };
+        }
+
+        return {
+          content: [
+            {
+              type: "text",
+              text: `Successfully posted to Grow Tech ${branch} Facebook! Post ID: ${data.id || data.post_id}`,
+            },
+          ],
+        };
+      }
+
+      // 2. Instagram Business Post (Requires imageUrl)
+      if (platform === "instagram") {
+        if (!igUserId || !pageToken) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: `Error: Missing IG_USER_ID_${suffix} or FB_PAGE_TOKEN_${suffix} in Render Environment.`,
+              },
+            ],
+            isError: true,
+          };
+        }
+        if (!imageUrl) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: "Error: Instagram requires a public imageUrl to publish a post.",
+              },
+            ],
+            isError: true,
+          };
+        }
+
+        // Step A: Create Media Container
+        const createRes = await fetch(
+          `https://graph.facebook.com/v21.0/${igUserId}/media`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              image_url: imageUrl,
+              caption: content,
+              access_token: pageToken,
+            }),
+          },
+        );
+        const createData = (await createRes.json()) as any;
+
+        if (!createRes.ok || !createData.id) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: `Instagram Container Error: ${JSON.stringify(createData)}`,
+              },
+            ],
+            isError: true,
+          };
+        }
+
+        // Step B: Publish Media Container
+        const publishRes = await fetch(
+          `https://graph.facebook.com/v21.0/${igUserId}/media_publish`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              creation_id: createData.id,
+              access_token: pageToken,
+            }),
+          },
+        );
+        const publishData = (await publishRes.json()) as any;
+
+        if (!publishRes.ok) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: `Instagram Publish Error: ${JSON.stringify(publishData)}`,
+              },
+            ],
+            isError: true,
+          };
+        }
+
+        return {
+          content: [
+            {
+              type: "text",
+              text: `Successfully posted to Grow Tech ${branch} Instagram! Post ID: ${publishData.id}`,
+            },
+          ],
+        };
+      }
+
+      // 3. YouTube (Placeholder for next step)
+      return {
+        content: [
+          {
+            type: "text",
+            text: `YouTube posting for ${branch} is not connected yet. Next step: YouTube API setup!`,
+          },
+        ],
+      };
+    } catch (err: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Server Error: ${err?.message || String(err)}`,
+          },
+        ],
+        isError: true,
+      };
+    }
   },
 );
 
@@ -144,7 +301,7 @@ app.post("/messages", async (req, res) => {
   if (transport) {
     await transport.handlePostMessage(req, res);
   } else {
-    res.status(404).send("Session not found");
+    res.status(404).send("Session not found");  
   }
 });
 
