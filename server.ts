@@ -65,7 +65,7 @@ server.tool(
   },
 );
 
-// টুল ২: সোশ্যাল মিডিয়ায় আসল পোস্ট করার জন্য (Facebook & Instagram Live!)
+// টুল ২: সোশ্যাল মিডিয়ায় আসল পোস্ট করার জন্য (Facebook, Instagram & YouTube Live!)
 server.tool(
   "post_to_social_media",
   "Post content to one of Grow Tech's 6 social media accounts",
@@ -76,17 +76,43 @@ server.tool(
     platform: z
       .enum(["facebook", "instagram", "youtube"])
       .describe("Target platform"),
-    content: z.string().describe("The post caption or text"),
+    content: z
+      .string()
+      .describe("The post caption, text, or video description"),
     imageUrl: z
       .string()
       .url()
       .optional()
-      .describe("Optional public image URL for the post"),
+      .describe("Optional public image URL for FB/IG posts"),
+    videoUrl: z
+      .string()
+      .url()
+      .optional()
+      .describe("Public direct video URL (.mp4) required for YouTube upload"),
+    title: z
+      .string()
+      .optional()
+      .describe(
+        "Video title (used for YouTube; falls back to first 90 chars of content)",
+      ),
+    privacyStatus: z
+      .enum(["public", "unlisted", "private"])
+      .optional()
+      .describe("YouTube video privacy status (default: public)"),
   },
-  async ({ branch, platform, content, imageUrl }) => {
+  async ({
+    branch,
+    platform,
+    content,
+    imageUrl,
+    videoUrl,
+    title,
+    privacyStatus,
+  }) => {
     console.log(`[NEW POST REQUEST] Branch: ${branch} | Platform: ${platform}`);
     console.log(`Content: ${content}`);
     if (imageUrl) console.log(`Image: ${imageUrl}`);
+    if (videoUrl) console.log(`Video: ${videoUrl}`);
 
     const suffix = branch === "digital" ? "DIGITAL" : "COMPUTER";
     const pageId = process.env[`FB_PAGE_ID_${suffix}`];
@@ -236,14 +262,164 @@ server.tool(
         };
       }
 
-      // 3. YouTube (Placeholder for next step)
+      // 3. YouTube Video / Shorts Upload (Requires videoUrl)
+      if (platform === "youtube") {
+        const clientId = process.env.YT_CLIENT_ID;
+        const clientSecret = process.env.YT_CLIENT_SECRET;
+        const refreshToken = process.env[`YT_REFRESH_TOKEN_${suffix}`];
+
+        if (!clientId || !clientSecret || !refreshToken) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: `Error: Missing YT_CLIENT_ID, YT_CLIENT_SECRET, or YT_REFRESH_TOKEN_${suffix} in Render Environment.`,
+              },
+            ],
+            isError: true,
+          };
+        }
+
+        if (!videoUrl) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: "Error: YouTube upload requires a public direct videoUrl (.mp4).",
+              },
+            ],
+            isError: true,
+          };
+        }
+
+        // Step A: Refresh Token থেকে নতুন Access Token নেওয়া
+        const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            client_id: clientId,
+            client_secret: clientSecret,
+            refresh_token: refreshToken,
+            grant_type: "refresh_token",
+          }),
+        });
+        const tokenData = (await tokenRes.json()) as any;
+
+        if (!tokenRes.ok || !tokenData.access_token) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: `YouTube Token Error: ${JSON.stringify(tokenData)}`,
+              },
+            ],
+            isError: true,
+          };
+        }
+
+        const accessToken = tokenData.access_token;
+
+        // Step B: videoUrl থেকে ভিডিও ফাইল ডাউনলোড করা
+        const videoRes = await fetch(videoUrl);
+        if (!videoRes.ok) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: `Error downloading video from videoUrl (HTTP ${videoRes.status}). Make sure it is a direct public video link.`,
+              },
+            ],
+            isError: true,
+          };
+        }
+        const contentType = videoRes.headers.get("content-type") || "video/mp4";
+        const videoBuffer = Buffer.from(await videoRes.arrayBuffer());
+
+        // Step C: YouTube Resumable Upload সেশন শুরু করা
+        const videoTitle = (
+          title ||
+          content.split("\n")[0] ||
+          "Grow Tech Update"
+        ).slice(0, 100);
+        const initRes = await fetch(
+          "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status",
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              "Content-Type": "application/json; charset=UTF-8",
+              "X-Upload-Content-Length": String(videoBuffer.byteLength),
+              "X-Upload-Content-Type": contentType,
+            },
+            body: JSON.stringify({
+              snippet: {
+                title: videoTitle,
+                description: content,
+                categoryId: "28", // Science & Technology
+              },
+              status: {
+                privacyStatus: privacyStatus || "public",
+                selfDeclaredMadeForKids: false,
+              },
+            }),
+          },
+        );
+
+        const uploadUrl = initRes.headers.get("location");
+        if (!initRes.ok || !uploadUrl) {
+          const errText = await initRes.text();
+          return {
+            content: [
+              {
+                type: "text",
+                text: `YouTube Upload Init Error: ${errText}`,
+              },
+            ],
+            isError: true,
+          };
+        }
+
+        // Step D: ভিডিও আপলোড করা
+        const uploadRes = await fetch(uploadUrl, {
+          method: "PUT",
+          headers: {
+            "Content-Type": contentType,
+            "Content-Length": String(videoBuffer.byteLength),
+          },
+          body: videoBuffer,
+        });
+        const uploadData = (await uploadRes.json()) as any;
+
+        if (!uploadRes.ok || !uploadData.id) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: `YouTube Upload Error: ${JSON.stringify(uploadData)}`,
+              },
+            ],
+            isError: true,
+          };
+        }
+
+        return {
+          content: [
+            {
+              type: "text",
+              text: `Successfully uploaded to Grow Tech ${branch} YouTube! Video ID: ${uploadData.id} | Link: https://youtu.be/${uploadData.id}`,
+            },
+          ],
+        };
+      }
+
       return {
         content: [
           {
             type: "text",
-            text: `YouTube posting for ${branch} is not connected yet. Next step: YouTube API setup!`,
+            text: `Unsupported platform: ${platform}`,
           },
         ],
+        isError: true,
       };
     } catch (err: any) {
       return {
@@ -269,7 +445,7 @@ server.tool(
       .describe("Select branch: digital or computer"),
     postId: z.string().describe("The exact Facebook Post ID to delete"),
   },
-  async ({ branch, platform, postId }: any) => {
+  async ({ branch, postId }) => {
     const suffix = branch === "digital" ? "DIGITAL" : "COMPUTER";
     const pageToken = process.env[`FB_PAGE_TOKEN_${suffix}`];
 
