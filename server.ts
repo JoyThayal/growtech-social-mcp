@@ -259,6 +259,73 @@ server.tool(
   },
 );
 
+// টুল ৩: Facebook পেজ থেকে পোস্ট ডিলিট করার জন্য
+server.tool(
+  "delete_social_post",
+  "Delete a published post from a Grow Tech Facebook page using its Post ID",
+  {
+    branch: z
+      .enum(["digital", "computer"])
+      .describe("Select branch: digital or computer"),
+    postId: z.string().describe("The exact Facebook Post ID to delete"),
+  },
+  async ({ branch, platform, postId }: any) => {
+    const suffix = branch === "digital" ? "DIGITAL" : "COMPUTER";
+    const pageToken = process.env[`FB_PAGE_TOKEN_${suffix}`];
+
+    if (!pageToken) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: Missing FB_PAGE_TOKEN_${suffix} in Render Environment.`,
+          },
+        ],
+        isError: true,
+      };
+    }
+
+    try {
+      const res = await fetch(
+        `https://graph.facebook.com/v21.0/${postId}?access_token=${pageToken}`,
+        { method: "DELETE" },
+      );
+      const data = (await res.json()) as any;
+
+      if (!res.ok || !data.success) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `Facebook Delete Error: ${JSON.stringify(data)}`,
+            },
+          ],
+          isError: true,
+        };
+      }
+
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Successfully deleted Facebook post (${postId}) from Grow Tech ${branch}!`,
+          },
+        ],
+      };
+    } catch (err: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Server Error: ${err?.message || String(err)}`,
+          },
+        ],
+        isError: true,
+      };
+    }
+  },
+);
+
 // হেলথ চেক রুট (ব্রাউজারে ওপেন করলে দেখতে পাবে)
 app.get("/", (req, res) => {
   res.send(
