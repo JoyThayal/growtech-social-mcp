@@ -25,7 +25,7 @@ const getEnv = (branch: Branch) => {
   };
 };
 
-// Helper: YouTube Access Token নেওয়া
+// Helper: YouTube Access Token নেওয়া
 async function getYouTubeAccessToken(branch: Branch) {
   const { suffix, ytClientId, ytClientSecret, ytRefreshToken } = getEnv(branch);
   if (!ytClientId || !ytClientSecret || !ytRefreshToken) {
@@ -306,7 +306,7 @@ export async function getPostAnalytics(
   }
 
   if (platform === "facebook") {
-    // message ফিল্ড বাদ দেওয়া হয়েছে, কারণ ফটো পোস্টে message থাকে না
+    // message ফিল্ড বাদ দেওয়া হয়েছে, কারণ ফটো পোস্টে message থাকে না
     const res = await fetch(
       `https://graph.facebook.com/v21.0/${id}?fields=created_time,shares,reactions.summary(true),comments.summary(true)&access_token=${pageToken}`,
     );
@@ -314,6 +314,29 @@ export async function getPostAnalytics(
     if (!res.ok) {
       return fail(`Facebook Analytics Error: ${JSON.stringify(data)}`);
     }
+
+    // Facebook Reach/Views আনার চেষ্টা (insights পারমিশন থাকলে দেখাবে)
+    let reach: number | string = "N/A";
+    let views: number | string = "N/A";
+    try {
+      const insightsRes = await fetch(
+        `https://graph.facebook.com/v21.0/${id}/insights?metric=post_impressions_unique,post_impressions&access_token=${pageToken}`,
+      );
+      if (insightsRes.ok) {
+        const insightsData = (await insightsRes.json()) as any;
+        for (const item of insightsData.data || []) {
+          if (item.name === "post_impressions_unique") {
+            reach = item.values?.[0]?.value ?? 0;
+          }
+          if (item.name === "post_impressions") {
+            views = item.values?.[0]?.value ?? 0;
+          }
+        }
+      }
+    } catch {
+      // insights পারমিশন না থাকলে বা এরর হলে স্কিপ করবে
+    }
+
     return ok(
       JSON.stringify(
         {
@@ -323,6 +346,8 @@ export async function getPostAnalytics(
           reactions: data.reactions?.summary?.total_count || 0,
           comments: data.comments?.summary?.total_count || 0,
           shares: data.shares?.count || 0,
+          reach,
+          views,
           createdAt: data.created_time,
         },
         null,
