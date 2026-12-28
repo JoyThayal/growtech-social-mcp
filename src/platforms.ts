@@ -379,3 +379,81 @@ export async function getPostAnalytics(
 
   return fail(`Unsupported platform: ${platform}`);
 }
+
+// 7. Get Recent Posts / Videos (FB, IG, YouTube)
+export async function getRecentPosts(
+  branch: Branch,
+  platform: Platform,
+  limit: number = 5,
+) {
+  const { suffix, pageId, pageToken, igUserId } = getEnv(branch);
+
+  if (platform === "youtube") {
+    const accessToken = await getYouTubeAccessToken(branch);
+    const res = await fetch(
+      `https://www.googleapis.com/youtube/v3/search?part=snippet&forMine=true&type=video&order=date&maxResults=${limit}`,
+      {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      },
+    );
+    const data = (await res.json()) as any;
+    if (!res.ok) {
+      return fail(`YouTube Recent Error: ${JSON.stringify(data)}`);
+    }
+    const videos = (data.items || []).map((item: any) => ({
+      videoId: item.id?.videoId,
+      title: item.snippet?.title,
+      publishedAt: item.snippet?.publishedAt,
+    }));
+    return ok(JSON.stringify({ platform: "youtube", branch, videos }, null, 2));
+  }
+
+  if (!pageToken) {
+    return fail(
+      `Error: Missing FB_PAGE_TOKEN_${suffix} in Render Environment.`,
+    );
+  }
+
+  if (platform === "facebook") {
+    if (!pageId) {
+      return fail(`Error: Missing FB_PAGE_ID_${suffix} in Render Environment.`);
+    }
+    const res = await fetch(
+      `https://graph.facebook.com/v21.0/${pageId}/published_posts?fields=id,message,created_time&limit=${limit}&access_token=${pageToken}`,
+    );
+    const data = (await res.json()) as any;
+    if (!res.ok) {
+      return fail(`Facebook Recent Error: ${JSON.stringify(data)}`);
+    }
+    const posts = (data.data || []).map((p: any) => ({
+      postId: p.id,
+      caption: p.message || "(Photo/No caption)",
+      createdAt: p.created_time,
+    }));
+    return ok(JSON.stringify({ platform: "facebook", branch, posts }, null, 2));
+  }
+
+  if (platform === "instagram") {
+    if (!igUserId) {
+      return fail(`Error: Missing IG_USER_ID_${suffix} in Render Environment.`);
+    }
+    const res = await fetch(
+      `https://graph.facebook.com/v21.0/${igUserId}/media?fields=id,caption,media_type,timestamp&limit=${limit}&access_token=${pageToken}`,
+    );
+    const data = (await res.json()) as any;
+    if (!res.ok) {
+      return fail(`Instagram Recent Error: ${JSON.stringify(data)}`);
+    }
+    const posts = (data.data || []).map((p: any) => ({
+      postId: p.id,
+      mediaType: p.media_type,
+      caption: p.caption || "(No caption)",
+      createdAt: p.timestamp,
+    }));
+    return ok(
+      JSON.stringify({ platform: "instagram", branch, posts }, null, 2),
+    );
+  }
+
+  return fail(`Unsupported platform: ${platform}`);
+}

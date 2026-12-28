@@ -11,6 +11,7 @@ import {
   deleteFacebookPost,
   deleteYouTubeVideo,
   getPostAnalytics,
+  getRecentPosts,
 } from "./platforms.js";
 
 const app = express();
@@ -212,6 +213,41 @@ server.tool(
   async ({ branch, platform, id }) => {
     try {
       return await getPostAnalytics(branch, platform, id);
+    } catch (err: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Server Error: ${err?.message || String(err)}`,
+          },
+        ],
+        isError: true,
+      };
+    }
+  },
+);
+
+// টুল ৬: রিসেন্ট পোস্ট বা ভিডিওর লিস্ট ও ID আনা (FB, IG, YouTube)
+server.tool(
+  "get_recent_posts",
+  "Get recent posts or videos (including Post ID / Video ID) from a Grow Tech social media account",
+  {
+    branch: z
+      .enum(["digital", "computer"])
+      .describe("Select branch: digital or computer"),
+    platform: z
+      .enum(["facebook", "instagram", "youtube"])
+      .describe("Target platform"),
+    limit: z
+      .number()
+      .min(1)
+      .max(20)
+      .optional()
+      .describe("Number of recent posts to fetch (default: 5)"),
+  },
+  async ({ branch, platform, limit }) => {
+    try {
+      return await getRecentPosts(branch, platform, limit ?? 5);
     } catch (err: any) {
       return {
         content: [
