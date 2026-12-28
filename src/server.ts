@@ -10,7 +10,8 @@ import {
   postToYouTube,
   deleteFacebookPost,
   deleteYouTubeVideo,
-} from "./platforms.js"; // ⚠️ CommonJS হলে "./platforms" লিখবে
+  getPostAnalytics,
+} from "./platforms.js";
 
 const app = express();
 app.use(cors());
@@ -181,6 +182,36 @@ server.tool(
   async ({ branch, videoId }) => {
     try {
       return await deleteYouTubeVideo(branch, videoId);
+    } catch (err: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Server Error: ${err?.message || String(err)}`,
+          },
+        ],
+        isError: true,
+      };
+    }
+  },
+);
+
+// টুল ৫: ভিউজ ও অ্যানালিটিক্স দেখা (FB, IG, YouTube)
+server.tool(
+  "get_post_analytics",
+  "Get views, likes, comments, or shares for a published post/video on Facebook, Instagram, or YouTube",
+  {
+    branch: z
+      .enum(["digital", "computer"])
+      .describe("Select branch: digital or computer"),
+    platform: z
+      .enum(["facebook", "instagram", "youtube"])
+      .describe("Target platform"),
+    id: z.string().describe("The exact Post ID (FB/IG) or Video ID (YouTube)"),
+  },
+  async ({ branch, platform, id }) => {
+    try {
+      return await getPostAnalytics(branch, platform, id);
     } catch (err: any) {
       return {
         content: [

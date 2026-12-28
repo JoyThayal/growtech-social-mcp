@@ -1,6 +1,7 @@
 import { deleteFromSupabaseStorage } from "./storage.js";
 
 type Branch = "digital" | "computer";
+type Platform = "facebook" | "instagram" | "youtube";
 
 const ok = (text: string) => ({
   content: [{ type: "text" as const, text }],
@@ -23,6 +24,31 @@ const getEnv = (branch: Branch) => {
     ytRefreshToken: process.env[`YT_REFRESH_TOKEN_${suffix}`],
   };
 };
+
+// Helper: YouTube Access Token নেওয়া
+async function getYouTubeAccessToken(branch: Branch) {
+  const { suffix, ytClientId, ytClientSecret, ytRefreshToken } = getEnv(branch);
+  if (!ytClientId || !ytClientSecret || !ytRefreshToken) {
+    throw new Error(
+      `Missing YouTube credentials for ${suffix} in Render Environment.`,
+    );
+  }
+  const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: ytClientId,
+      client_secret: ytClientSecret,
+      refresh_token: ytRefreshToken,
+      grant_type: "refresh_token",
+    }),
+  });
+  const tokenData = (await tokenRes.json()) as any;
+  if (!tokenRes.ok || !tokenData.access_token) {
+    throw new Error(`YouTube Token Error: ${JSON.stringify(tokenData)}`);
+  }
+  return tokenData.access_token as string;
+}
 
 // 1. Facebook Page Post
 export async function postToFacebook(
@@ -54,7 +80,6 @@ export async function postToFacebook(
 
   if (!res.ok) return fail(`Facebook API Error: ${JSON.stringify(data)}`);
 
-  // পোস্ট সফল হলে Supabase থেকে ছবি অটো-ডিলিট
   await deleteFromSupabaseStorage(imageUrl);
 
   return ok(
@@ -80,7 +105,6 @@ export async function postToInstagram(
     );
   }
 
-  // Step A: Create Media Container
   const createRes = await fetch(
     `https://graph.facebook.com/v21.0/${igUserId}/media`,
     {
@@ -98,10 +122,8 @@ export async function postToInstagram(
     return fail(`Instagram Container Error: ${JSON.stringify(createData)}`);
   }
 
-  // Process delay
   await new Promise((resolve) => setTimeout(resolve, 5000));
 
-  // Step B: Publish Media Container
   const publishRes = await fetch(
     `https://graph.facebook.com/v21.0/${igUserId}/media_publish`,
     {
@@ -118,7 +140,6 @@ export async function postToInstagram(
   if (!publishRes.ok)
     return fail(`Instagram Publish Error: ${JSON.stringify(publishData)}`);
 
-  // পোস্ট সফল হলে Supabase থেকে ছবি অটো-ডিলিট
   await deleteFromSupabaseStorage(imageUrl);
 
   return ok(
@@ -134,35 +155,14 @@ export async function postToYouTube(
   title?: string,
   privacyStatus: "public" | "unlisted" | "private" = "public",
 ) {
-  const { suffix, ytClientId, ytClientSecret, ytRefreshToken } = getEnv(branch);
-  if (!ytClientId || !ytClientSecret || !ytRefreshToken) {
-    return fail(
-      `Error: Missing YT_CLIENT_ID, YT_CLIENT_SECRET, or YT_REFRESH_TOKEN_${suffix} in Render Environment.`,
-    );
-  }
   if (!videoUrl) {
     return fail(
       "Error: YouTube upload requires a public direct videoUrl (.mp4).",
     );
   }
 
-  // Step A: Access Token নেওয়া
-  const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      client_id: ytClientId,
-      client_secret: ytClientSecret,
-      refresh_token: ytRefreshToken,
-      grant_type: "refresh_token",
-    }),
-  });
-  const tokenData = (await tokenRes.json()) as any;
-  if (!tokenRes.ok || !tokenData.access_token) {
-    return fail(`YouTube Token Error: ${JSON.stringify(tokenData)}`);
-  }
+  const accessToken = await getYouTubeAccessToken(branch);
 
-  // Step B: videoUrl থেকে ভিডিও ডাউনলোড
   const videoRes = await fetch(videoUrl);
   if (!videoRes.ok) {
     return fail(
@@ -172,7 +172,6 @@ export async function postToYouTube(
   const contentType = videoRes.headers.get("content-type") || "video/mp4";
   const videoBuffer = Buffer.from(await videoRes.arrayBuffer());
 
-  // Step C: Resumable Upload সেশন শুরু
   const videoTitle = (
     title ||
     content.split("\n")[0] ||
@@ -183,7 +182,7 @@ export async function postToYouTube(
     {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${tokenData.access_token}`,
+        Authorization: `Bearer ${accessToken}`,
         "Content-Type": "application/json; charset=UTF-8",
         "X-Upload-Content-Length": String(videoBuffer.byteLength),
         "X-Upload-Content-Type": contentType,
@@ -199,7 +198,6 @@ export async function postToYouTube(
     return fail(`YouTube Upload Init Error: ${await initRes.text()}`);
   }
 
-  // Step D: ভিডিও আপলোড
   const uploadRes = await fetch(uploadUrl, {
     method: "PUT",
     headers: {
@@ -213,7 +211,6 @@ export async function postToYouTube(
     return fail(`YouTube Upload Error: ${JSON.stringify(uploadData)}`);
   }
 
-  // আপলোড সফল হলে Supabase থেকে ভিডিও অটো-ডিলিট
   await deleteFromSupabaseStorage(videoUrl);
 
   return ok(
@@ -244,35 +241,13 @@ export async function deleteFacebookPost(branch: Branch, postId: string) {
 
 // 5. Delete YouTube Video
 export async function deleteYouTubeVideo(branch: Branch, videoId: string) {
-  const { suffix, ytClientId, ytClientSecret, ytRefreshToken } = getEnv(branch);
-  if (!ytClientId || !ytClientSecret || !ytRefreshToken) {
-    return fail(
-      `Error: Missing YouTube credentials for ${suffix} in Render Environment.`,
-    );
-  }
+  const accessToken = await getYouTubeAccessToken(branch);
 
-  // Step A: Refresh Token থেকে নতুন Access Token নেওয়া
-  const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      client_id: ytClientId,
-      client_secret: ytClientSecret,
-      refresh_token: ytRefreshToken,
-      grant_type: "refresh_token",
-    }),
-  });
-  const tokenData = (await tokenRes.json()) as any;
-  if (!tokenRes.ok || !tokenData.access_token) {
-    return fail(`YouTube Token Error: ${JSON.stringify(tokenData)}`);
-  }
-
-  // Step B: YouTube Data API v3 দিয়ে ভিডিও ডিলিট করা
   const res = await fetch(
     `https://www.googleapis.com/youtube/v3/videos?id=${videoId}`,
     {
       method: "DELETE",
-      headers: { Authorization: `Bearer ${tokenData.access_token}` },
+      headers: { Authorization: `Bearer ${accessToken}` },
     },
   );
 
@@ -282,4 +257,103 @@ export async function deleteYouTubeVideo(branch: Branch, videoId: string) {
   return ok(
     `Successfully deleted YouTube video (${videoId}) from Grow Tech ${branch}!`,
   );
+}
+
+// 6. Get Post / Video Analytics (Views, Likes, Comments, Shares)
+export async function getPostAnalytics(
+  branch: Branch,
+  platform: Platform,
+  id: string,
+) {
+  const { suffix, pageToken } = getEnv(branch);
+
+  if (platform === "youtube") {
+    const accessToken = await getYouTubeAccessToken(branch);
+    const res = await fetch(
+      `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&id=${id}`,
+      {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      },
+    );
+    const data = (await res.json()) as any;
+    if (!res.ok || !data.items?.length) {
+      return fail(
+        `YouTube Analytics Error: ${JSON.stringify(data)} (Video ID ঠিক আছে কি না চেক করো)`,
+      );
+    }
+    const video = data.items[0];
+    return ok(
+      JSON.stringify(
+        {
+          platform: "youtube",
+          branch,
+          videoId: id,
+          title: video.snippet?.title,
+          views: video.statistics?.viewCount || "0",
+          likes: video.statistics?.likeCount || "0",
+          comments: video.statistics?.commentCount || "0",
+        },
+        null,
+        2,
+      ),
+    );
+  }
+
+  if (!pageToken) {
+    return fail(
+      `Error: Missing FB_PAGE_TOKEN_${suffix} in Render Environment.`,
+    );
+  }
+
+  if (platform === "facebook") {
+    const res = await fetch(
+      `https://graph.facebook.com/v21.0/${id}?fields=message,created_time,shares,reactions.summary(true),comments.summary(true)&access_token=${pageToken}`,
+    );
+    const data = (await res.json()) as any;
+    if (!res.ok) {
+      return fail(`Facebook Analytics Error: ${JSON.stringify(data)}`);
+    }
+    return ok(
+      JSON.stringify(
+        {
+          platform: "facebook",
+          branch,
+          postId: id,
+          reactions: data.reactions?.summary?.total_count || 0,
+          comments: data.comments?.summary?.total_count || 0,
+          shares: data.shares?.count || 0,
+          createdAt: data.created_time,
+        },
+        null,
+        2,
+      ),
+    );
+  }
+
+  if (platform === "instagram") {
+    const res = await fetch(
+      `https://graph.facebook.com/v21.0/${id}?fields=caption,like_count,comments_count,media_type,timestamp&access_token=${pageToken}`,
+    );
+    const data = (await res.json()) as any;
+    if (!res.ok) {
+      return fail(`Instagram Analytics Error: ${JSON.stringify(data)}`);
+    }
+    return ok(
+      JSON.stringify(
+        {
+          platform: "instagram",
+          branch,
+          postId: id,
+          mediaType: data.media_type,
+          likes: data.like_count || 0,
+          comments: data.comments_count || 0,
+          createdAt: data.timestamp,
+        },
+        null,
+        2,
+      ),
+    );
+  }
+
+  return fail(`Unsupported platform: ${platform}`);
 }
