@@ -259,7 +259,7 @@ export async function deleteYouTubeVideo(branch: Branch, videoId: string) {
   );
 }
 
-// 6. Get Post / Video Analytics (Views, Likes, Comments, Shares)
+// 6. Get Post / Video Analytics (Views, Reach, Likes, Comments, Shares)
 export async function getPostAnalytics(
   branch: Branch,
   platform: Platform,
@@ -306,8 +306,9 @@ export async function getPostAnalytics(
   }
 
   if (platform === "facebook") {
+    // message ফিল্ড বাদ দেওয়া হয়েছে, কারণ ফটো পোস্টে message থাকে না
     const res = await fetch(
-      `https://graph.facebook.com/v21.0/${id}?fields=message,created_time,shares,reactions.summary(true),comments.summary(true)&access_token=${pageToken}`,
+      `https://graph.facebook.com/v21.0/${id}?fields=created_time,shares,reactions.summary(true),comments.summary(true)&access_token=${pageToken}`,
     );
     const data = (await res.json()) as any;
     if (!res.ok) {
@@ -338,6 +339,25 @@ export async function getPostAnalytics(
     if (!res.ok) {
       return fail(`Instagram Analytics Error: ${JSON.stringify(data)}`);
     }
+
+    // Instagram Reach/Views আনার চেষ্টা (পারমিশন থাকলে দেখাবে)
+    let reach: number | string = "N/A";
+    let views: number | string = "N/A";
+    try {
+      const insightsRes = await fetch(
+        `https://graph.facebook.com/v21.0/${id}/insights?metric=reach,views&access_token=${pageToken}`,
+      );
+      if (insightsRes.ok) {
+        const insightsData = (await insightsRes.json()) as any;
+        for (const item of insightsData.data || []) {
+          if (item.name === "reach") reach = item.values?.[0]?.value ?? 0;
+          if (item.name === "views") views = item.values?.[0]?.value ?? 0;
+        }
+      }
+    } catch {
+      // insights পারমিশন না থাকলে স্কিপ করবে
+    }
+
     return ok(
       JSON.stringify(
         {
@@ -347,6 +367,8 @@ export async function getPostAnalytics(
           mediaType: data.media_type,
           likes: data.like_count || 0,
           comments: data.comments_count || 0,
+          reach,
+          views,
           createdAt: data.timestamp,
         },
         null,
