@@ -322,7 +322,7 @@ export async function getPostAnalytics(
 
     try {
       const insightsRes = await fetch(
-        `https://graph.facebook.com/v21.0/${id}/insights?metric=post_impressions_unique,post_impressions&access_token=${pageToken}`,
+        `https://graph.facebook.com/v21.0/${id}/insights?metric=post_impressions_unique,post_media_view&access_token=${pageToken}`,
       );
       const insightsData = (await insightsRes.json()) as any;
 
@@ -336,7 +336,7 @@ export async function getPostAnalytics(
           if (item.name === "post_impressions_unique") {
             reach = item.values?.[0]?.value ?? 0;
           }
-          if (item.name === "post_impressions") {
+          if (item.name === "post_media_view") {
             views = item.values?.[0]?.value ?? 0;
           }
         }
