@@ -315,16 +315,24 @@ export async function getPostAnalytics(
       return fail(`Facebook Analytics Error: ${JSON.stringify(data)}`);
     }
 
-    // Facebook Reach/Views আনার চেষ্টা (insights পারমিশন থাকলে দেখাবে)
+    // Facebook Reach/Views আনার চেষ্টা (এরর হলে আসল মেসেজ দেখাবে)
     let reach: number | string = "N/A";
     let views: number | string = "N/A";
+    let insightsError: string | undefined;
+
     try {
       const insightsRes = await fetch(
         `https://graph.facebook.com/v21.0/${id}/insights?metric=post_impressions_unique,post_impressions&access_token=${pageToken}`,
       );
-      if (insightsRes.ok) {
-        const insightsData = (await insightsRes.json()) as any;
-        for (const item of insightsData.data || []) {
+      const insightsData = (await insightsRes.json()) as any;
+
+      if (!insightsRes.ok) {
+        insightsError =
+          insightsData?.error?.message || JSON.stringify(insightsData);
+      } else if (!insightsData.data?.length) {
+        insightsError = `Empty insights data: ${JSON.stringify(insightsData)}`;
+      } else {
+        for (const item of insightsData.data) {
           if (item.name === "post_impressions_unique") {
             reach = item.values?.[0]?.value ?? 0;
           }
@@ -333,8 +341,8 @@ export async function getPostAnalytics(
           }
         }
       }
-    } catch {
-      // insights পারমিশন না থাকলে বা এরর হলে স্কিপ করবে
+    } catch (err: any) {
+      insightsError = err?.message || String(err);
     }
 
     return ok(
@@ -348,6 +356,7 @@ export async function getPostAnalytics(
           shares: data.shares?.count || 0,
           reach,
           views,
+          ...(insightsError ? { insightsError } : {}),
           createdAt: data.created_time,
         },
         null,
